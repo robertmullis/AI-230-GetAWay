@@ -2,8 +2,8 @@ cache/
 __pycache__/
 *.pyc
 .venv/
-infra/.terraform/
-infra/*.tfstate
-infra/*.tfstate.*
-infra/terraform.tfvars
+terra/.terraform/
+terra/*.tfstate
+terra/*.tfstate.*
+terra/terraform.tfvars
 .DS_Store
