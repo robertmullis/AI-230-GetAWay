@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Get-A-Way · Can you lose the heat?</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Space+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root {
+    --night: #0b0d1c;
+    --panel: #151935;
+    --panel-2: #1d2246;
+    --ink: #f4f1ff;
+    --dim: #9aa0c8;
+    --gold: #ffd23f;
+    --siren-red: #ff3b5c;
+    --siren-blue: #3b82ff;
+    --route: #36f9c5;
+    --gold-text: #ffd23f;     /* gold used as text/lines: needs to be darker on light backgrounds */
+    --hud-bg: #000;
+    --line: #2a2f5c;
+    --star-off: #333852;
+    --footer: #5c6290;
+    --map-bg: #0e1024;
+    --result-a: #20264f;
+    --result-b: #151935;
+  }
+  body.light {
+    --night: #c9cddd;
+    --panel: #dcdfeb;
+    --panel-2: #cdd1e2;
+    --ink: #14172e;
+    --dim: #464c70;
+    --route: #0a9e78;
+    --gold-text: #8a5800;
+    --hud-bg: #14172e;
+    --line: #aeb3cc;
+    --star-off: #3a3f5e;
+    --footer: #6b7092;
+    --map-bg: #c9cddd;
+    --result-a: #e8dcb0;
+    --result-b: #dcdfeb;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; flex-direction: column;
+    background: var(--night); color: var(--ink);
+    font-family: 'Space Grotesk', system-ui, sans-serif;
+  }
+
+  /* ---------- banner + siren bar ---------- */
+  .siren {
+    height: 6px;
+    background: linear-gradient(90deg, var(--siren-red) 0 50%, var(--siren-blue) 50% 100%);
+  }
+  .banner {
+    padding: 6px 16px; text-align: center; font-size: 13px; font-weight: 600;
+    background: var(--panel); color: var(--gold-text); letter-spacing: 0.5px; position: relative;
+  }
+
+  main { flex: 1; display: flex; min-height: 0; }
+
+  /* ---------- side panel ---------- */
+  #side {
+    width: 360px; padding: 20px; overflow-y: auto;
+    background: var(--panel);
+    border-right: 3px solid #000;
+  }
+  .logo { font-family: 'Bungee', sans-serif; font-size: 30px; margin: 0; line-height: 1; }
+  .logo .dash { color: var(--siren-red); }
+  .logo .way { color: var(--gold-text); }
+  .hero { font-family: 'Bungee', sans-serif; font-size: 20px; margin: 14px 0 4px; }
+  .pitch { margin: 0 0 18px; color: var(--dim); font-size: 14px; line-height: 1.4; }
+
+  /* ---------- mode cards ---------- */
+  .cards { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 16px; }
+  .cards .card { padding: 10px 8px; }
+  .card {
+    position: relative; padding: 12px; border-radius: 10px; cursor: pointer;
+    background: var(--panel-2); border: 3px solid #000;
+    box-shadow: 4px 4px 0 #000; transition: transform .08s, box-shadow .08s;
+    text-align: left; color: var(--ink); font: inherit;
+  }
+  .card:hover:not(.locked) { transform: translate(-2px, -2px); box-shadow: 6px 6px 0 #000; }
+  .card.selected { border-color: var(--gold); }
+  .card h3 { font-family: 'Bungee', sans-serif; font-size: 14px; margin: 0 0 4px; }
+  .card p { margin: 0; font-size: 12px; color: var(--dim); }
+  .card.locked { cursor: not-allowed; opacity: .55; }
+  .card .badge {
+    position: absolute; top: -10px; right: 8px; padding: 2px 6px; border-radius: 4px;
+    font-size: 10px; font-weight: 700; background: var(--siren-red); color: #fff; border: 2px solid #000;
+  }
+
+  /* ---------- HUD ---------- */
+  .hud {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 10px 12px; margin-bottom: 12px; border-radius: 10px;
+    background: var(--hud-bg); border: 2px solid var(--line); font-size: 12px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 1px; color: var(--dim);
+  }
+  .stars { font-size: 20px; letter-spacing: 2px; color: var(--star-off); }
+  .stars .on { color: var(--gold); text-shadow: 0 0 8px var(--gold); }
+  .stars.alarm .on { animation: blink .5s steps(2) infinite; }
+  @keyframes blink { 50% { color: var(--siren-red); text-shadow: 0 0 8px var(--siren-red); } }
+
+  /* ---------- tool buttons ---------- */
+  .tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+  .btn {
+    padding: 10px; border-radius: 8px; cursor: pointer; font: 700 13px 'Space Grotesk', sans-serif;
+    color: #000; background: var(--gold); border: 3px solid #000; box-shadow: 3px 3px 0 #000;
+    transition: transform .06s, box-shadow .06s;
+  }
+  .btn:active { transform: translate(3px, 3px); box-shadow: 0 0 0 #000; }
+  .btn.alt { background: var(--panel-2); color: var(--ink); }
+  .btn.on { background: var(--siren-red); color: #fff; }
+
+  .heat-toggle {
+    display: flex; align-items: center; gap: 0; margin-bottom: 12px;
+    border: 3px solid #000; border-radius: 8px; overflow: hidden; box-shadow: 3px 3px 0 #000;
+  }
+  .heat-toggle .label {
+    padding: 0 10px; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;
+    color: #c9cde6; background: var(--hud-bg); align-self: stretch; display: grid; place-items: center;
+  }
+  .heat-toggle .seg {
+    flex: 1; padding: 9px 6px; border: none; cursor: pointer;
+    font: 700 13px 'Space Grotesk', sans-serif; color: var(--ink); background: var(--panel-2);
+  }
+  .heat-toggle .seg + .seg { border-left: 2px solid #000; }
+  .heat-toggle .seg.on { background: var(--gold); color: #000; }
+  .heat-toggle .seg#heat-avoid.on { background: var(--siren-red); color: #fff; }
+
+  .objective {
+    padding: 10px 12px; border-left: 4px solid var(--gold); background: var(--panel-2);
+    font-weight: 600; font-size: 14px; margin-bottom: 12px; min-height: 42px;
+  }
+  .objective::before { content: 'OBJECTIVE  '; color: var(--gold-text); font-size: 11px; letter-spacing: 1px; }
+  .error { color: var(--siren-red); font-weight: 700; min-height: 1em; }
+
+  /* ---------- results card ---------- */
+  .result {
+    display: none; padding: 14px; margin-bottom: 12px; border-radius: 10px;
+    background: linear-gradient(135deg, var(--result-a), var(--result-b)); border: 3px solid #000; box-shadow: 4px 4px 0 #000;
+    animation: pop .25s ease-out;
+  }
+  @keyframes pop { from { transform: scale(.9); opacity: 0; } }
+  .result .verdict { font-family: 'Bungee', sans-serif; font-size: 18px; margin: 0 0 6px; }
+  .result .verdict.clean { color: var(--route); }
+  .result .verdict.hot { color: var(--siren-red); }
+  .result .big { font-family: 'Bungee', sans-serif; font-size: 34px; color: var(--gold-text); line-height: 1; }
+  .result .sub { color: var(--dim); font-size: 13px; margin-top: 6px; }
+
+  ol.steps { list-style: none; padding: 0; margin: 0; counter-reset: s; }
+  ol.steps li {
+    display: flex; gap: 10px; align-items: center;
+    padding: 8px 0; border-bottom: 1px dashed var(--line); font-size: 14px;
+  }
+  ol.steps li .icon {
+    flex: none; width: 28px; height: 28px; border-radius: 6px; border: 2px solid #000;
+    display: grid; place-items: center; font-size: 16px; font-weight: 700;
+    background: var(--gold); color: #000;
+  }
+  ol.steps li .icon.left { background: var(--siren-blue); color: #fff; }
+  ol.steps li .icon.right { background: var(--siren-red); color: #fff; }
+  ol.steps li .icon.u-turn { background: #b46cff; color: #fff; }
+  ol.steps li .icon.arrive { background: var(--route); }
+  ol.steps li .street { flex: 1; }
+  ol.steps li .t { color: var(--dim); font-variant-numeric: tabular-nums; }
+
+  .footer { margin-top: 18px; font-size: 11px; color: var(--footer); }
+
+  /* ---------- map ---------- */
+  #map { flex: 1; background: var(--map-bg); }
+  #map.drawing { cursor: crosshair; touch-action: none; }   /* drag draws a zone, no panning or page scroll */
+  /* night-mode the map tiles only; route, pins and zones live in other panes and keep their colours */
+  .leaflet-tile-pane { filter: invert(1) hue-rotate(200deg) brightness(1.05) contrast(0.9) saturate(0.6); }
+  body.light .leaflet-tile-pane { filter: brightness(0.82) saturate(0.7) contrast(0.95); }   /* light mode: real map colours, dimmed */
+  .boro-glow { filter: drop-shadow(0 0 3px #ffd23f); animation: boro 2.4s ease-in-out infinite; }
+  @keyframes boro { 50% { filter: drop-shadow(0 0 7px #ffd23f); } }
+  .route-glow { filter: drop-shadow(0 0 6px var(--route)); }
+  .route-draw { stroke-dasharray: 4000; stroke-dashoffset: 4000; animation: draw 1.4s ease-out forwards; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  .pin {
+    width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+    border: 3px solid #000; box-shadow: 2px 2px 0 #000; font-size: 16px;
+  }
+  .pin.start { background: var(--route); }
+  .pin.end { background: var(--gold); }
+
+  /* ---------- toast ---------- */
+  #toast {
+    position: fixed; left: 50%; top: 70px; transform: translateX(-50%) scale(.8); opacity: 0;
+    padding: 10px 18px; border-radius: 8px; z-index: 1000; pointer-events: none;
+    font-family: 'Bungee', sans-serif; font-size: 16px; color: #000; background: var(--gold);
+    border: 3px solid #000; box-shadow: 4px 4px 0 #000; transition: all .18s;
+  }
+  .theme-btn {
+    position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+    padding: 2px 10px; border-radius: 6px; cursor: pointer; font: 700 12px 'Space Grotesk', sans-serif;
+    color: var(--ink); background: var(--panel-2); border: 2px solid #000; box-shadow: 2px 2px 0 #000;
+  }
+  .theme-btn:active { transform: translate(2px, calc(-50% + 2px)); box-shadow: none; }
+  #toast.show { opacity: 1; transform: translateX(-50%) scale(1); }
+
+  @media (max-width: 760px) {
+    main { flex-direction: column-reverse; }
+    #side { width: auto; border-right: none; border-top: 3px solid #000; max-height: 50vh; }
+    #map { min-height: 50vh; }
+  }
+</style>
+</head>
+<body>
+<div class="siren"></div>
+<div class="banner">🚨 Brooklyn edition
+  <button class="theme-btn" id="theme" aria-label="Toggle light mode">☀️ Light</button>
+</div>
+
+<main>
+  <section id="side">
+    <h1 class="logo">GET<span class="dash">-A-</span><span class="way">WAY</span></h1>
+    <p class="hero">Can you lose the heat?</p>
+    <p class="pitch">Drop your start and your stash spot. Mark where the cops are posted. We'll find the fastest way out without driving through them.</p>
+
+    <div class="cards">
+      <button class="card selected" data-impairment="">
+        <h3>Clean Run</h3>
+        <p>Car's fine. Turn any way you like.</p>
+      </button>
+      <button class="card" data-impairment="left">
+        <span class="badge">DAMAGED</span>
+        <h3>No Left Turns</h3>
+        <p>Wheel won't go left. Rights only.</p>
+      </button>
+      <button class="card" data-impairment="right">
+        <span class="badge">DAMAGED</span>
+        <h3>No Right Turns</h3>
+        <p>Wheel won't go right. Lefts only.</p>
+      </button>
+    </div>
+
+    <div class="hud">
+      <span>Wanted level</span>
+      <span class="stars" id="stars"></span>
+    </div>
+
+    <div class="tools">
+      <button class="btn" id="mode-route">📍 Set route</button>
+      <button class="btn alt" id="mode-zone">🚓 Post cops</button>
+      <button class="btn alt" id="undo-zone">↩ Undo zone</button>
+      <button class="btn alt" id="clear">✖ Reset</button>
+    </div>
+
+    <div class="heat-toggle" role="group" aria-label="How to treat cop zones">
+      <span class="label">Cop zones</span>
+      <button class="seg on" id="heat-weighted" title="Drive through a zone only if every way around is much slower">🎲 Risk it</button>
+      <button class="seg" id="heat-avoid" title="Never enter a zone, no matter the detour">🛑 Never</button>
+    </div>
+
+    <div class="objective" id="objective"></div>
+    <p class="error" id="error"></p>
+
+    <div class="result" id="result">
+      <p class="verdict" id="verdict"></p>
+      <div class="big" id="time"></div>
+      <div class="sub" id="sub"></div>
+    </div>
+    <ol class="steps" id="steps"></ol>
+
+    <p class="footer">A gag app for an algorithms + cloud project. Please obey actual traffic laws.</p>
+  </section>
+
+  <div id="map"></div>
+</main>
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+// ---------- map ----------
+const map = L.map('map', { zoomControl: true, zoomSnap: 0.25 }).setView([40.65, -73.95], 12);
+// Standard OSM tiles (no API key), darkened with CSS in .leaflet-tile-pane
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+}).addTo(map);
+
+// ---------- Brooklyn: dim the rest of the world, glow the border ----------
+let brooklynRing = null;   // [[lat, lon], ...]
+let boroMask = null, boroBorder = null;
+const cssVar = name => getComputedStyle(document.body).getPropertyValue(name).trim();
+const isLight = () => document.body.classList.contains('light');
+
+function styleBrooklyn() {
+  if (!boroMask) return;
+  // dark mode: shade the outside darkly; light mode: a softer grey shade
+  boroMask.setStyle(isLight() ? { fillColor: '#5a6078', fillOpacity: 0.35 } : { fillColor: '#05060f', fillOpacity: 0.45 });
+  boroBorder.setStyle({ color: isLight() ? '#e0a800' : '#ffd23f', weight: isLight() ? 2 : 1.5 });
+}
+
+fetch('/static/brooklyn.geojson')
+  .then(r => r.json())
+  .then(f => {
+    brooklynRing = f.geometry.coordinates[0].map(([lon, lat]) => [lat, lon]);
+    const world = [[-90, -360], [-90, 360], [90, 360], [90, -360]];
+    boroMask = L.polygon([world, brooklynRing], { stroke: false, interactive: false }).addTo(map);
+    boroBorder = L.polygon(brooklynRing, {
+      opacity: 0.8, fill: false, interactive: false, className: 'boro-glow'
+    }).addTo(map);
+    styleBrooklyn();
+    const b = L.latLngBounds(brooklynRing);
+    map.fitBounds(b, { padding: [20, 20] });
+    map.setMaxBounds(b.pad(0.4));
+  })
+  .catch(() => {});    // if it fails, the map still works without the highlight
+
+function inBrooklyn(lat, lon) {
+  if (!brooklynRing) return true;
+  let inside = false;   // ray casting
+  for (let i = 0, j = brooklynRing.length - 1; i < brooklynRing.length; j = i++) {
+    const [yi, xi] = brooklynRing[i], [yj, xj] = brooklynRing[j];
+    if ((yi > lat) !== (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+const pinIcon =(cls, emoji) => L.divIcon({
+  className: '', html: `<div class="pin ${cls}">${emoji}</div>`, iconSize: [30, 30], iconAnchor: [15, 15]
+});
+
+// ---------- state ----------
+let mode = 'route';
+let start = null, end = null, startMarker = null, endMarker = null;
+let zones = [], zoneLayers = [];
+let drawStart = null, drawRect = null, drawPointer = null;   // in-progress zone drag
+let routeLine = null;
+let impairment = null;     // null, 'left' or 'right'
+let avoid = false;         // false: zones are weighted, true: zones are off limits
+
+// ---------- UI helpers ----------
+let toastTimer;
+function toast(msg) {
+  $('toast').textContent = msg;
+  $('toast').classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.remove('show'), 1100);
+}
+
+function renderStars() {
+  const level = Math.min(zones.length, 5);
+  $('stars').innerHTML = [0, 1, 2, 3, 4].map(i => `<span class="${i < level ? 'on' : ''}">★</span>`).join('');
+  $('stars').classList.toggle('alarm', level >= 3);
+}
+
+function setObjective() {
+  let text;
+  if (mode === 'zone') text = 'Click and drag a box where the cops are posted.';
+  else if (!start) text = 'Click the map to pick your starting point.';
+  else if (!end) text = 'Click the map to pick your stash spot.';
+  else text = 'Post more cops, or click the map to plan a new run.';
+  $('objective').textContent = text;
+}
+
+function setMode(m) {
+  mode = m;
+  $('mode-route').classList.toggle('alt', m !== 'route');
+  $('mode-zone').classList.toggle('alt', m !== 'zone');
+  $('mode-zone').classList.toggle('on', m === 'zone');
+  cancelDraw();
+  // in zone mode, dragging draws a box instead of panning the map
+  if (m === 'zone') map.dragging.disable(); else map.dragging.enable();
+  map.getContainer().classList.toggle('drawing', m === 'zone');
+  setObjective();
+}
+
+function cancelDraw() {
+  if (drawRect) map.removeLayer(drawRect);
+  drawStart = drawRect = drawPointer = null;
+}
+
+function fmt(seconds) {
+  const m = Math.floor(seconds / 60), s = Math.round(seconds % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function inZone(lat, lon) {
+  return zones.some(([a, b, c, d]) =>
+    lat >= Math.min(a, c) && lat <= Math.max(a, c) && lon >= Math.min(b, d) && lon <= Math.max(b, d));
+}
+
+// ---------- cop zones: click and drag ----------
+const ZONE_STYLE = { color: '#ff3b5c', weight: 3, dashArray: '8 6', fillColor: '#ff3b5c', fillOpacity: 0.2 };
+const mapEl = map.getContainer();
+const pointerLatLng = e => map.mouseEventToLatLng(e);
+
+mapEl.addEventListener('pointerdown', e => {
+  if (mode !== 'zone' || e.button !== 0 || e.target.closest('.leaflet-control')) return;
+  drawPointer = e.pointerId;
+  mapEl.setPointerCapture(e.pointerId);
+  drawStart = pointerLatLng(e);
+  drawRect = L.rectangle([drawStart, drawStart], { ...ZONE_STYLE, interactive: false }).addTo(map);
+});
+
+mapEl.addEventListener('pointermove', e => {
+  if (e.pointerId !== drawPointer || !drawRect) return;
+  drawRect.setBounds([drawStart, pointerLatLng(e)]);
+});
+
+function finishDraw(e) {
+  if (e.pointerId !== drawPointer || !drawRect) return;
+  const a = map.latLngToContainerPoint(drawStart);
+  const b = map.latLngToContainerPoint(pointerLatLng(e));
+  const layer = drawRect;
+  drawRect = null;          // keep the rectangle on the map; cancelDraw only clears state
+  cancelDraw();
+  // ignore tiny drags (an accidental click)
+  if (Math.abs(a.x - b.x) < 10 || Math.abs(a.y - b.y) < 10) { map.removeLayer(layer); return; }
+  const sw = layer.getBounds().getSouthWest(), ne = layer.getBounds().getNorthEast();
+  zones.push([sw.lat, sw.lng, ne.lat, ne.lng]);
+  zoneLayers.push(layer);
+  renderStars();
+  toast(zones.length >= 3 ? 'HEAT RISING!' : 'COPS POSTED');
+  if (start && end) getRoute();
+}
+mapEl.addEventListener('pointerup', finishDraw);
+mapEl.addEventListener('pointercancel', () => cancelDraw());
+
+// ---------- map clicks: start and stash spot ----------
+map.on('click', e => {
+  if (mode !== 'route') return;
+  const p = [e.latlng.lat, e.latlng.lng];
+
+  if (!inBrooklyn(...p)) {
+    toast('OUT OF BOUNDS · BROOKLYN ONLY');
+    return;
+  }
+
+  if (!start || end) {
+    clearRoute();
+    start = p;
+    startMarker = L.marker(p, { icon: pinIcon('start', '🚗') }).addTo(map);
+    toast('ENGINE RUNNING');
+  } else {
+    end = p;
+    endMarker = L.marker(p, { icon: pinIcon('end', '💰') }).addTo(map);
+    getRoute();
+  }
+  setObjective();
+});
+
+// ---------- routing ----------
+async function getRoute() {
+  $('error').textContent = '';
+  $('objective').textContent = 'Plotting the getaway...';
+  try {
+    const res = await fetch('/route', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ start, end, zones, impairment, avoid })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `server error ${res.status}`);
+    drawRoute(data);
+  } catch (err) {
+    // drop the old route so it doesn't look like it still applies
+    if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
+    $('steps').innerHTML = '';
+    $('result').style.display = 'none';
+    $('error').textContent = `BUSTED: ${err.message}`;
+    toast('BUSTED!');
+  }
+  setObjective();
+}
+
+function drawRoute(data) {
+  if (routeLine) map.removeLayer(routeLine);
+  routeLine = L.polyline(data.points, {
+    color: cssVar('--route'), weight: 6, opacity: 0.95, className: 'route-glow route-draw'
+  }).addTo(map);
+  map.fitBounds(routeLine.getBounds(), { padding: [50, 50] });
+
+  const spotted = data.points.filter(([lat, lon]) => inZone(lat, lon)).length;
+  const verdict = $('verdict');
+  if (!zones.length) {
+    verdict.textContent = 'Getaway plotted';
+    verdict.className = 'verdict clean';
+    $('sub').textContent = 'No cops posted. Too easy?';
+  } else if (spotted === 0) {
+    verdict.textContent = 'Clean getaway!';
+    verdict.className = 'verdict clean';
+    $('sub').textContent = `Dodged ${zones.length} cop zone${zones.length > 1 ? 's' : ''}. Not spotted once.`;
+  } else {
+    verdict.textContent = 'You were spotted!';
+    verdict.className = 'verdict hot';
+    $('sub').textContent = `No way around: drove past cops at ${spotted} intersection${spotted > 1 ? 's' : ''}.`;
+  }
+  $('time').textContent = fmt(data.drive_seconds);
+  $('result').style.display = 'none';
+  void $('result').offsetWidth;          // restart the pop animation
+  $('result').style.display = 'block';
+  toast(spotted ? 'SPOTTED!' : 'ROUTE LOCKED');
+
+  $('steps').innerHTML = '';
+  const ICONS = { start: '🚗', straight: '↑', left: '↰', right: '↱', 'u-turn': '↶', arrive: '💰' };
+  const rows = [...data.steps];
+  if (rows.length) rows.push({ action: 'arrive', instruction: 'Arrive at the stash spot', seconds: null });
+  rows.forEach(step => {
+    const li = document.createElement('li');
+    const icon = document.createElement('span');
+    icon.className = `icon ${step.action}`;
+    icon.textContent = ICONS[step.action] || '•';
+    const text = document.createElement('span');
+    text.className = 'street';
+    text.textContent = step.instruction;
+    const t = document.createElement('span');
+    t.className = 't';
+    t.textContent = step.seconds == null ? '' : fmt(step.seconds);
+    li.append(icon, text, t);
+    $('steps').appendChild(li);
+  });
+}
+
+function clearRoute() {
+  [startMarker, endMarker, routeLine].forEach(l => l && map.removeLayer(l));
+  start = end = startMarker = endMarker = routeLine = null;
+  $('steps').innerHTML = '';
+  $('result').style.display = 'none';
+  $('error').textContent = '';
+}
+
+// ---------- buttons ----------
+$('mode-route').onclick = () => setMode('route');
+$('mode-zone').onclick = () => setMode('zone');
+$('undo-zone').onclick = () => {
+  cancelDraw();
+  if (!zones.length) return;
+  zones.pop();
+  map.removeLayer(zoneLayers.pop());
+  renderStars();
+  toast('COPS PULLED BACK');
+  if (start && end) getRoute();
+  setObjective();
+};
+$('clear').onclick = () => {
+  clearRoute();
+  cancelDraw();
+  zoneLayers.forEach(l => map.removeLayer(l));
+  zones = []; zoneLayers = [];
+  renderStars();
+  setMode('route');
+  toast('FRESH START');
+};
+function setAvoid(value) {
+  avoid = value;
+  $('heat-weighted').classList.toggle('on', !value);
+  $('heat-avoid').classList.toggle('on', value);
+  toast(value ? 'NO RISKS TAKEN' : 'FEELING LUCKY');
+  if (start && end) getRoute();
+}
+$('heat-weighted').onclick = () => setAvoid(false);
+$('heat-avoid').onclick = () => setAvoid(true);
+
+document.querySelectorAll('.card[data-impairment]').forEach(card => {
+  card.onclick = () => {
+    impairment = card.dataset.impairment || null;
+    document.querySelectorAll('.card').forEach(c => c.classList.toggle('selected', c === card));
+    toast(impairment ? `NO ${impairment.toUpperCase()} TURNS!` : 'CAR FIXED');
+    if (start && end) getRoute();
+  };
+});
+
+// ---------- light / dark mode (remembered between visits) ----------
+function applyTheme(light) {
+  document.body.classList.toggle('light', light);
+  $('theme').textContent = light ? '🌙 Dark' : '☀️ Light';
+  styleBrooklyn();
+  if (routeLine) routeLine.setStyle({ color: cssVar('--route') });
+  try { localStorage.setItem('getaway-theme', light ? 'light' : 'dark'); } catch {}
+}
+$('theme').onclick = () => applyTheme(!isLight());
+// ?theme=light or ?theme=dark in the URL wins; otherwise use the last choice
+let savedTheme = new URLSearchParams(location.search).get('theme');
+if (!savedTheme) { try { savedTheme = localStorage.getItem('getaway-theme'); } catch {} }
+applyTheme(savedTheme === 'light');
+
+renderStars();
+setMode('route');
+</script>
+</body>
+</html>

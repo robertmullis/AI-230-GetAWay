@@ -1,2 +1,9 @@
-data/*
-!data/.gitkeep
+cache/
+__pycache__/
+*.pyc
+.venv/
+infra/.terraform/
+infra/*.tfstate
+infra/*.tfstate.*
+infra/terraform.tfvars
+.DS_Store

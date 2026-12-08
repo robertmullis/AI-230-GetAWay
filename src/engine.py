@@ -34,74 +34,115 @@ def hotzones(nodes, coords):
 
     return hot
 
-def dijkstra(src, dest, nodes, adj, hot=None):
+def turn_type(in_bearing, out_bearing):
+    # signed change in heading, -180..180: negative = left, positive = right
+    delta = (out_bearing - in_bearing + 540) % 360 - 180
+    if abs(delta) < 45:
+        return "straight"       # includes gentle bends and curves
+    if abs(delta) >= 150:
+        return "u-turn"
+    return "right" if delta > 0 else "left"
+
+def turn_allowed(turn, impairment):
+    # impairment: None, "left" (can't steer left) or "right" (can't steer right)
+    # a U-turn is a hard left, so it's banned with lefts
+    if impairment == "left":
+        return turn not in ("left", "u-turn")
+    if impairment == "right":
+        return turn != "right"
+    return True
+
+def compass(bearing):
+    return ["north", "northeast", "east", "southeast",
+            "south", "southwest", "west", "northwest"][round(bearing / 45) % 8]
+
+def directions(path):
+    # path: list of roads (to_node, seconds, bearing, name) in driving order
+    steps = []
+    last_bearing = None
+    for to_node, t, bearing, name in path:
+        turn = "start" if last_bearing is None else turn_type(last_bearing, bearing)
+        if steps and turn == "straight" and name == steps[-1]["street"]:
+            steps[-1]["seconds"] += t           # same street, no turn: extend this step
+            steps[-1]["end_node"] = to_node
+        else:
+            street = name or "an unnamed road"
+            if turn == "start":
+                text = f"Head {compass(bearing)} on {street}"
+            elif turn == "straight":
+                text = f"Continue straight onto {street}"
+            elif turn == "u-turn":
+                text = f"Make a U-turn onto {street}"
+            else:
+                text = f"Turn {turn} onto {street}"
+            steps.append({"action": turn, "street": name, "instruction": text,
+                          "seconds": t, "end_node": to_node})
+        last_bearing = bearing
+    for s in steps:
+        s["seconds"] = round(s["seconds"], 1)
+    return steps
+
+def heading(bearing):
+    # round a bearing to one of 8 compass directions: 0 = N, 1 = NE, ... 7 = NW
+    return round(bearing / 45) % 8
+
+def dijkstra(src, dest, nodes, adj, hot=None, impairment=None, avoid=False):
+    # avoid=False: hot-zone roads cost 25x (used only if the detour is worse)
+    # avoid=True:  hot-zone intersections are off limits entirely
+    # Each state is (intersection, heading you arrived with), so one intersection can
+    # hold up to 8 arrivals. Needed for turn bans: the direction you arrive from
+    # decides which exits are legal, so a slower arrival can still be the useful one.
     if hot is None:
         hot = {}
 
-    pq = []
-    dist = {node: float('inf') for node in nodes}
-
-    prev = {node: (None, None) for node in nodes}
-
-    dist[src] = 0
-
-    heapq.heappush(pq, (0, src))
+    start = (src, -1)      # -1: haven't driven yet, so no heading
+    pq = [(0, start)]
+    dist = {start: 0}
+    prev = {}              # state -> (previous state, road taken to get here)
 
     while pq:
-        d, u = heapq.heappop(pq)
+        d, state = heapq.heappop(pq)
 
-        if d > dist[u]:
+        if d > dist[state]:
             continue
+
+        u = state[0]
 
         if u == dest:
             path = []
-            node = dest
 
-            while node != src:
-                parent_node, road = prev[node]
+            while state != start:
+                state, road = prev[state]
                 path.append(road)
-                node = parent_node
             path.reverse()
-
-            steps = []
-            for to_node, t, angle, name in path:
-                if steps and steps[-1][0] == name:
-                    steps[-1][1] += t
-                    steps[-1][1] = round(steps[-1][1],1)
-                    steps[-1][2] = to_node
-                else:
-                    steps.append([name, round(t,1), to_node,])
 
             points = [nodes[src]] + [nodes[road[0]] for road in path]
 
-            return d, steps, points
+            return d, directions(path), points
 
         for x in adj[u]:
             v = x[0]
             weight = x[1]
 
             if v in hot:
-                weight *= 10
+                if avoid:
+                    continue
+                weight *= 25
 
-            if u != src:
-                angle_u = prev[u][1][2]
-                angle_v = x[2]
-                
-                if angle_u <= 30 and angle_v >= 330:
-                    angle_v = angle_v -360
-                if angle_v <= 30 and angle_u >= 330:
-                    angle_u = angle_u -360
-                
-                if abs(angle_u-angle_v) > 30:
+            if state != start:
+                turn = turn_type(prev[state][1][2], x[2])
+                if not turn_allowed(turn, impairment):
+                    continue
+                if turn not in ["straight", "u-turn"]:
                     weight += 5
-            else:         
-                if v in hot:
-                    weight *= 10
+                if turn == "u-turn":
+                    weight += 60
 
-            if dist[v] > d + weight:
-                prev[v] = (u, x)
-                dist[v] = d + weight
-                heapq.heappush(pq, (dist[v], v))
+            nxt = (v, heading(x[2]))
+            if d + weight < dist.get(nxt, float('inf')):
+                prev[nxt] = (state, x)
+                dist[nxt] = d + weight
+                heapq.heappush(pq, (dist[nxt], nxt))
 
     return float('inf'), [], []
 
@@ -114,8 +155,10 @@ if __name__ == "__main__":
     coords = [(40.640, -73.975, 40.655, -73.945)]
     hot = hotzones(nodes, coords)
 
-    dist, path, points = dijkstra(42460102, 11345746202, nodes, adj, hot)
-    print(round(dist,1))
-    print(path)
-    print(len(points), points[0], points[-1])
+    for impairment in (None, "left", "right"):
+        score, steps, points = dijkstra(42460102, 11345746202, nodes, adj, hot, impairment)
+        drive = sum(s["seconds"] for s in steps)
+        print(f"\n--- impairment={impairment}: drive {drive:.1f}s, score {score:.1f}, {len(points)} points")
+        for s in steps:
+            print(f"  {s['instruction']}  ({s['seconds']}s)")
     
