@@ -1,3 +1,9 @@
+import json
+import threading
+import time
+import urllib.parse
+import urllib.request
+from functools import lru_cache
 from pathlib import Path
 from flask import Flask, request, jsonify, send_from_directory
 from engine import load_graph, hotzones, dijkstra
@@ -9,6 +15,32 @@ nodes, adj = load_graph()
 
 def nearest(lat, lon):
     return min(nodes, key=lambda n: (nodes[n][0] - lat)**2 + (nodes[n][1] - lon) ** 2)
+
+# ---------- address lookup (OpenStreetMap Nominatim) ----------
+NOMINATIM = "https://nominatim.openstreetmap.org/search"
+BROOKLYN_BOX = "-74.06,40.74,-73.83,40.56"     # left, top, right, bottom
+_lookup_lock = threading.Lock()
+_last_lookup = [0.0]
+
+@lru_cache(maxsize=512)                         # repeat searches never hit Nominatim again
+def geocode(query):
+    params = urllib.parse.urlencode({
+        "q": query, "format": "jsonv2", "limit": 1,
+        "viewbox": BROOKLYN_BOX, "bounded": 1, "countrycodes": "us",
+    })
+    req = urllib.request.Request(f"{NOMINATIM}?{params}",
+                                 headers={"User-Agent": "Get-A-Way/1.0 (class project)"})
+    with _lookup_lock:                          # Nominatim's rule: at most 1 request per second
+        wait = 1.0 - (time.time() - _last_lookup[0])
+        if wait > 0:
+            time.sleep(wait)
+        _last_lookup[0] = time.time()
+    with urllib.request.urlopen(req, timeout=5) as r:
+        results = json.load(r)
+    if not results:
+        return None
+    top = results[0]
+    return float(top["lat"]), float(top["lon"]), top.get("display_name", "")
 
 @app.get("/")
 def index():
@@ -56,6 +88,24 @@ def route():
         drive_seconds=round(sum(s["seconds"] for s in steps), 1),
         hot_nodes=len(hot),
     )
+
+@app.get("/geocode")
+def lookup():
+    # type a place -> its location, plus the nearest intersection in the graph
+    q = (request.args.get("q") or "").strip()
+    if not q or len(q) > 200:
+        return jsonify(error="type a place or address in Brooklyn"), 400
+    try:
+        hit = geocode(q.lower())
+    except Exception:
+        return jsonify(error="address lookup is unavailable right now"), 502
+    if hit is None:
+        return jsonify(error=f"couldn't find \"{q}\" in Brooklyn"), 404
+
+    lat, lon, name = hit
+    node = nearest(lat, lon)
+    return jsonify(name=name, lat=lat, lon=lon,
+                   node=node, node_lat=nodes[node][0], node_lon=nodes[node][1])
 
 @app.get("/health")
 def health():

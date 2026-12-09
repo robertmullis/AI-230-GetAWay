@@ -135,6 +135,22 @@
   .heat-toggle .seg.on { background: var(--gold); color: #000; }
   .heat-toggle .seg#heat-avoid.on { background: var(--siren-red); color: #fff; }
 
+  .search { display: grid; gap: 8px; margin-bottom: 16px; }
+  .search label {
+    display: flex; align-items: center; border: 3px solid #000; border-radius: 8px; overflow: hidden;
+    background: var(--panel-2); box-shadow: 3px 3px 0 #000;
+  }
+  .search label span {
+    flex: none; width: 74px; padding: 9px 8px; font-size: 12px; font-weight: 700;
+    background: var(--hud-bg); color: #c9cde6; align-self: stretch; display: flex; align-items: center;
+  }
+  .search input {
+    flex: 1; min-width: 0; padding: 9px 10px; border: none; outline: none;
+    font: 600 14px 'Space Grotesk', sans-serif; color: var(--ink); background: transparent;
+  }
+  .search input::placeholder { color: var(--dim); opacity: .8; }
+  .search label:focus-within { border-color: var(--gold); }
+
   .objective {
     padding: 10px 12px; border-left: 4px solid var(--gold); background: var(--panel-2);
     font-weight: 600; font-size: 14px; margin-bottom: 12px; min-height: 42px;
@@ -242,6 +258,12 @@
         <p>Wheel won't go right. Lefts only.</p>
       </button>
     </div>
+
+    <form class="search" id="search" autocomplete="off">
+      <label><span>🚗 From</span><input id="q-start" placeholder="e.g. Barclays Center" maxlength="200"></label>
+      <label><span>💰 To</span><input id="q-end" placeholder="e.g. Coney Island" maxlength="200"></label>
+      <button class="btn" type="submit">Plan the getaway</button>
+    </form>
 
     <div class="hud">
       <span>Wanted level</span>
@@ -359,8 +381,8 @@ function renderStars() {
 function setObjective() {
   let text;
   if (mode === 'zone') text = 'Click and drag a box where the cops are posted.';
-  else if (!start) text = 'Click the map to pick your starting point.';
-  else if (!end) text = 'Click the map to pick your stash spot.';
+  else if (!start) text = 'Type two places above, or click the map to pick your starting point.';
+  else if (!end) text = 'Type or click your stash spot.';
   else text = 'Post more cops, or click the map to plan a new run.';
   $('objective').textContent = text;
 }
@@ -439,18 +461,69 @@ map.on('click', e => {
     return;
   }
 
-  if (!start || end) {
+  if (start && end) {            // both already set: click starts a new run
     clearRoute();
-    start = p;
-    startMarker = L.marker(p, { icon: pinIcon('start', '🚗') }).addTo(map);
+    placeStart(p);
     toast('ENGINE RUNNING');
+  } else if (!start) {           // no start yet (the stash may already be typed in)
+    placeStart(p);
+    if (end) getRoute(); else toast('ENGINE RUNNING');
   } else {
-    end = p;
-    endMarker = L.marker(p, { icon: pinIcon('end', '💰') }).addTo(map);
+    placeEnd(p);
     getRoute();
   }
   setObjective();
 });
+
+// shared by map clicks and typed searches
+function placeStart(p, label) {
+  if (startMarker) map.removeLayer(startMarker);
+  start = p;
+  startMarker = L.marker(p, { icon: pinIcon('start', '🚗') }).addTo(map);
+  if (label) startMarker.bindTooltip(label);
+}
+
+function placeEnd(p, label) {
+  if (endMarker) map.removeLayer(endMarker);
+  end = p;
+  endMarker = L.marker(p, { icon: pinIcon('end', '💰') }).addTo(map);
+  if (label) endMarker.bindTooltip(label);
+}
+
+// ---------- typed places: look up, snap to the nearest intersection ----------
+async function lookup(q) {
+  $('objective').textContent = `Casing "${q}"...`;
+  const res = await fetch('/geocode?q=' + encodeURIComponent(q));
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `lookup failed (${res.status})`);
+  if (!inBrooklyn(data.lat, data.lon)) throw new Error(`"${q}" isn't in Brooklyn`);
+  // pin goes on the nearest intersection in the road graph, where the route will start or end
+  const short = data.name.split(',').slice(0, 2).join(',');
+  return { point: [data.node_lat, data.node_lon], label: short };
+}
+
+$('search').onsubmit = async e => {
+  e.preventDefault();
+  const qStart = $('q-start').value.trim(), qEnd = $('q-end').value.trim();
+  if (!qStart && !qEnd) { toast('TYPE A PLACE'); return; }
+  setMode('route');
+  $('error').textContent = '';
+  try {
+    if (qStart) { const s = await lookup(qStart); placeStart(s.point, s.label); }
+    if (qEnd) { const t = await lookup(qEnd); placeEnd(t.point, t.label); }
+  } catch (err) {
+    $('error').textContent = `NO DICE: ${err.message}`;
+    setObjective();
+    return;
+  }
+  if (start && end) {
+    getRoute();
+  } else {
+    map.setView(start || end, 15);
+    toast(start ? 'ENGINE RUNNING' : 'STASH LOCATED');
+  }
+  setObjective();
+};
 
 // ---------- routing ----------
 async function getRoute() {
