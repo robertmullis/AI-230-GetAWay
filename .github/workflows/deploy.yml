@@ -1,0 +1,63 @@
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:      # adds a "Run workflow" button for manual redeploys
+
+env:
+  REGION: us-east1
+  SERVICE: getaway
+  IMAGE: us-east1-docker.pkg.dev/${{ vars.GCP_PROJECT }}/getaway/app:${{ github.sha }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      # 1. get the code
+      - uses: actions/checkout@v4
+
+      # 2. test it - if this fails, nothing gets deployed
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Test the app
+        run: |
+          pip install -r requirements.txt
+          cd src
+          python -c "
+          from app import app
+          c = app.test_client()
+          assert c.get('/health').status_code == 200, 'health check failed'
+          r = c.post('/route', json={'start':[40.6437,-73.8904],'end':[40.6347,-74.0068]})
+          assert r.status_code == 200 and r.get_json()['steps'], r.data
+          print('tests passed')
+          "
+
+      # 3. log in to Google Cloud
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      # 4. build the container and push it to Artifact Registry
+      - name: Build and push image
+        run: |
+          gcloud auth configure-docker ${REGION}-docker.pkg.dev --quiet
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+
+      # 5. deploy it to Cloud Run
+      - name: Deploy to Cloud Run
+        id: deploy
+        uses: google-github-actions/deploy-cloudrun@v2
+        with:
+          service: ${{ env.SERVICE }}
+          region: ${{ env.REGION }}
+          image: ${{ env.IMAGE }}
+
+      # 6. make sure the live site actually works
+      - name: Smoke test the live site
+        run: curl -fsS "${{ steps.deploy.outputs.url }}/health"
