@@ -89,6 +89,21 @@ def route():
         hot_nodes=len(hot),
     )
 
+@app.post("/heat")
+def heat():
+    # how many intersections the drawn zones cover (for the wanted level)
+    body = request.get_json(silent=True) or {}
+    try:
+        zones = [tuple(float(x) for x in z) for z in body.get("zones", [])]
+        if any(len(z) != 4 for z in zones):
+            raise ValueError
+    except (TypeError, ValueError):
+        return jsonify(error="send zones [[lat1,lon1,lat2,lon2], ...]"), 400
+
+    hot = hotzones(nodes, zones)
+    return jsonify(hot_nodes=len(hot), total_nodes=len(nodes),
+                   all_covered=len(hot) == len(nodes))
+
 @app.get("/geocode")
 def lookup():
     # type a place -> its location, plus the nearest intersection in the graph

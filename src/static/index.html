@@ -106,6 +106,16 @@
   .stars { font-size: 20px; letter-spacing: 2px; color: var(--star-off); }
   .stars .on { color: var(--gold); text-shadow: 0 0 8px var(--gold); }
   .stars.alarm .on { animation: blink .5s steps(2) infinite; }
+  /* secret sixth star: every intersection in Brooklyn is under a cop zone */
+  .stars .secret {
+    display: inline-block; margin-left: 2px; font-size: 24px; color: #ff4fd8;
+    text-shadow: 0 0 6px #ff4fd8, 0 0 14px #ff4fd8;
+    animation: secret-in .5s cubic-bezier(.2, 1.8, .4, 1) both, secret-glow 1.2s ease-in-out .5s infinite;
+  }
+  @keyframes secret-in { from { transform: scale(0) rotate(-180deg); } }
+  @keyframes secret-glow { 50% { color: var(--gold); text-shadow: 0 0 8px var(--gold), 0 0 18px var(--siren-red); } }
+  .hud.maxed { border-color: #ff4fd8; box-shadow: 0 0 12px rgba(255, 79, 216, .5); }
+  .hud.maxed #wanted-label { color: #ff4fd8; }
   @keyframes blink { 50% { color: var(--siren-red); text-shadow: 0 0 8px var(--siren-red); } }
 
   /* ---------- tool buttons ---------- */
@@ -188,7 +198,6 @@
   ol.steps li .street { flex: 1; }
   ol.steps li .t { color: var(--dim); font-variant-numeric: tabular-nums; }
 
-  .footer { margin-top: 18px; font-size: 11px; color: var(--footer); }
 
   /* ---------- map ---------- */
   #map { flex: 1; background: var(--map-bg); }
@@ -265,8 +274,8 @@
       <button class="btn" type="submit">Plan the getaway</button>
     </form>
 
-    <div class="hud">
-      <span>Wanted level</span>
+    <div class="hud" id="hud">
+      <span id="wanted-label">Wanted level</span>
       <span class="stars" id="stars"></span>
     </div>
 
@@ -293,7 +302,6 @@
     </div>
     <ol class="steps" id="steps"></ol>
 
-    <p class="footer">A gag app for an algorithms + cloud project. Please obey actual traffic laws.</p>
   </section>
 
   <div id="map"></div>
@@ -372,10 +380,33 @@ function toast(msg) {
   toastTimer = setTimeout(() => $('toast').classList.remove('show'), 1100);
 }
 
+let allCovered = false;      // secret: every intersection in Brooklyn is inside a cop zone
+
 function renderStars() {
-  const level = Math.min(zones.length, 5);
-  $('stars').innerHTML = [0, 1, 2, 3, 4].map(i => `<span class="${i < level ? 'on' : ''}">★</span>`).join('');
+  const level = allCovered ? 5 : Math.min(zones.length, 5);
+  $('stars').innerHTML = [0, 1, 2, 3, 4].map(i => `<span class="${i < level ? 'on' : ''}">★</span>`).join('')
+    + (allCovered ? '<span class="secret" title="Every street in Brooklyn is covered">★</span>' : '');
   $('stars').classList.toggle('alarm', level >= 3);
+  $('wanted-label').textContent = allCovered ? 'Most wanted' : 'Wanted level';
+  $('hud').classList.toggle('maxed', allCovered);
+}
+
+// ask the server how many intersections the zones cover (only it has the whole graph)
+let heatCheck = 0;
+async function checkHeat() {
+  const mine = ++heatCheck;
+  if (!zones.length) { allCovered = false; renderStars(); return; }
+  try {
+    const res = await fetch('/heat', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ zones })
+    });
+    const data = await res.json();
+    if (mine !== heatCheck || !res.ok) return;      // a newer zone change already replaced this answer
+    const was = allCovered;
+    allCovered = data.all_covered;
+    renderStars();
+    if (allCovered && !was) toast('★ SIX-STAR WANTED LEVEL ★');
+  } catch {}
 }
 
 function setObjective() {
@@ -446,6 +477,7 @@ function finishDraw(e) {
   zoneLayers.push(layer);
   renderStars();
   toast(zones.length >= 3 ? 'HEAT RISING!' : 'COPS POSTED');
+  checkHeat();
   if (start && end) getRoute();
 }
 mapEl.addEventListener('pointerup', finishDraw);
@@ -615,6 +647,7 @@ $('undo-zone').onclick = () => {
   map.removeLayer(zoneLayers.pop());
   renderStars();
   toast('COPS PULLED BACK');
+  checkHeat();
   if (start && end) getRoute();
   setObjective();
 };
@@ -623,6 +656,7 @@ $('clear').onclick = () => {
   cancelDraw();
   zoneLayers.forEach(l => map.removeLayer(l));
   zones = []; zoneLayers = [];
+  heatCheck++; allCovered = false;   // cancel any pending check
   renderStars();
   setMode('route');
   toast('FRESH START');
