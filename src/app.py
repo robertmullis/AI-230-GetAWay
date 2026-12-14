@@ -1,3 +1,4 @@
+import os
 import json
 import threading
 import time
@@ -124,6 +125,7 @@ def lookup():
 
 @app.get("/health")
 def health():
+    time.sleep(float(os.environ.get("HEALTH_DELAY", "0")))   # for demoing the SLOW alarm
     _, steps, _ = dijkstra(42460102, 11345746202, nodes, adj)
     return ("ok", 200) if steps else ("no route", 500)
 
