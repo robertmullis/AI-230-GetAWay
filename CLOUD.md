@@ -42,7 +42,12 @@ Cloud Computing capstone
 
 Would a customer notice? Yes: when DOWN fires, nobody can plan a route, and SLOW means waiting seconds for directions.
 
-**To ring it on purpose:** make `/health` in `src/app.py` return `("down", 500)` and push. The pipeline deploys it, and the DOWN email arrives within a few minutes. Revert and push again, and a "resolved" email follows.
+**To ring it on purpose:** `/health` waits `HEALTH_DELAY` seconds before answering.
+```bash
+gcloud run services update getaway --region us-east1 --update-env-vars HEALTH_DELAY=3    # SLOW email in ~10-15 min
+gcloud run services update getaway --region us-east1 --update-env-vars HEALTH_DELAY=15   # DOWN email in ~5 min (checks time out at 10 s)
+gcloud run services update getaway --region us-east1 --remove-env-vars HEALTH_DELAY      # back to normal; "resolved" email follows
+```
 
 ## Rebuild from nothing
 
